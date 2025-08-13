@@ -5,9 +5,13 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"os"
 	"sync"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/gorilla/websocket"
+	"github.com/joho/godotenv"
 )
 
 type Server struct {
@@ -18,7 +22,11 @@ type Server struct {
 	mutex     sync.Mutex
 }
 
-var templ *template.Template
+var (
+	key []byte
+
+	templ *template.Template
+)
 
 func init() {
 	var err error
@@ -26,6 +34,32 @@ func init() {
 	if err != nil {
 		log.Fatalf("Error while pasring templates: %v", err)
 	}
+
+	err = godotenv.Load()
+	if err != nil {
+		log.Fatalf("Error loading .env file: %v", err)
+	}
+
+	key = []byte(os.Getenv("SECRET"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Secret key: %v\n", key)
+
+}
+
+func generateJWT(userID string) (string, error) {
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"user_id": userID,
+		"exp":     time.Now().Add(time.Hour * 24).Unix(),
+	})
+	return token.SignedString([]byte(key))
+}
+
+func validateJWT(tokenString string) (*jwt.Token, error) {
+	return jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+		return []byte(key), nil
+	})
 }
 
 func newServer() *Server {
@@ -121,6 +155,18 @@ func loginUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	token, err := generateJWT("1234")
+	if err != nil {
+		log.Fatalf("Error with genertaing token: %v", err)
+	}
+	fmt.Printf("Token: %v\n", token)
+
+	cos, err := validateJWT(token)
+	if err != nil {
+		log.Fatalf("Error with validating token: %v", err)
+	}
+	fmt.Printf("Cos: %v\n", cos.Valid)
+
 	server := newServer()
 
 	http.HandleFunc("/", loginPage)
